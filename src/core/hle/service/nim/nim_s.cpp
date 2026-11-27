@@ -2,6 +2,8 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include <array>
+#include <cstring>
 #include "common/archives.h"
 #include "common/logging/log.h"
 #include "core/hle/ipc_helpers.h"
@@ -42,19 +44,38 @@ void NIM_S::CheckSysupdateAvailableSOAP(Kernel::HLERequestContext& ctx) {
 
 void NIM_S::ConnectNoTicketDownload(Kernel::HLERequestContext& ctx) {
     IPC::RequestParser rp(ctx);
-    const u32 unknown = rp.Pop<u32>();
+    const u32 buffer_address = rp.Pop<u32>(); // caller's address of the buffer below
     const u32 buffer_size = rp.Pop<u32>();
     auto& buffer = rp.PopMappedBuffer();
 
-    // Hand the caller's buffer back so the reply is a well-formed IPC response.
-    // The generic unimplemented fallback left the request words in place, and
-    // the eShop then treated the buffer size (0x20000) as a pointer.
-    IPC::RequestBuilder rb = rp.MakeBuilder(1, 2);
+    // The eShop (tiger) reads reply word [2] as a pointer to an account-info
+    // struct that NIM builds inside this buffer. From the eShop's checks:
+    //   +0x00 char*  numeric string (parsed and stored)
+    //   +0x04 char*  account status, must start with 'R' or 'T'
+    //   +0x14 char*  8 bytes copied by the caller
+    //   +0x24 u32    service standby (maintenance) flag, must be 0
+    // Other fields are left zero.
+    std::array<u8, 0x60> block{};
+    auto put32 = [&](std::size_t off, u32 v) { std::memcpy(block.data() + off, &v, 4); };
+    constexpr std::size_t str_number = 0x40, str_status = 0x44, str_code = 0x48;
+    put32(0x00, buffer_address + str_number);
+    put32(0x04, buffer_address + str_status);
+    put32(0x14, buffer_address + str_code);
+    put32(0x24, 0);
+    std::memcpy(block.data() + str_number, "0", 2);
+    std::memcpy(block.data() + str_status, "R", 2);
+    std::memcpy(block.data() + str_code, "US", 3);
+    if (buffer.GetSize() >= block.size()) {
+        buffer.Write(block.data(), 0, block.size());
+    }
+
+    IPC::RequestBuilder rb = rp.MakeBuilder(2, 2);
     rb.Push(ResultSuccess);
+    rb.Push<u32>(buffer_address);
     rb.PushMappedBuffer(buffer);
 
-    LOG_WARNING(Service_NIM, "(STUBBED) called, unknown=0x{:08X}, buffer_size=0x{:X}", unknown,
-                buffer_size);
+    LOG_WARNING(Service_NIM, "(STUBBED) called, buffer=0x{:08X}, buffer_size=0x{:X}",
+                buffer_address, buffer_size);
 }
 
 } // namespace Service::NIM
