@@ -14,6 +14,8 @@ public:
     ~NIM_S();
 
 private:
+    void CheckSysupdateAvailableSOAP(Kernel::HLERequestContext& ctx);
+
     SERVICE_SERIALIZATION_SIMPLE
 };
 
