@@ -313,9 +313,13 @@ void Module::Interface::PrincipalIdToFriendCode(Kernel::HLERequestContext& ctx) 
 void Module::Interface::ResultToErrorCode(Kernel::HLERequestContext& ctx) {
     IPC::RequestParser rp(ctx);
     const u32 result = rp.Pop<u32>();
-    // The real mapping is unknown; report 0 for success and a generic
-    // friends-module code otherwise, so callers never read leftover data.
-    const u32 error_code = (result & 0x80000000) ? 3009999u : 0u;
+    // The real mapping is unknown. Report 0 for success and for the
+    // "no result yet" placeholder apps start with (module 0xFF, e.g.
+    // 0xE7E3FFFF; the eShop checks it before any call has run), and a
+    // generic friends-module code for real failures.
+    const bool is_failure = (result & 0x80000000) != 0;
+    const bool is_placeholder = ((result >> 10) & 0xFF) == 0xFF;
+    const u32 error_code = (is_failure && !is_placeholder) ? 3009999u : 0u;
     IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
     rb.Push(ResultSuccess);
     rb.Push(error_code);
