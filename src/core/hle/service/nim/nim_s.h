@@ -15,6 +15,7 @@ public:
 
 private:
     void CheckSysupdateAvailableSOAP(Kernel::HLERequestContext& ctx);
+    void ConnectNoTicketDownload(Kernel::HLERequestContext& ctx);
 
     SERVICE_SERIALIZATION_SIMPLE
 };
