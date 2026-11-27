@@ -62,6 +62,15 @@ public:
          *     1 : Result of function, 0 on success, otherwise error code
          */
         void GetAccountInfo(Kernel::HLERequestContext& ctx);
+
+        /// ACT::GetLastResponseCode. Outputs: 1 = result, 2 = response code
+        void GetLastResponseCode(Kernel::HLERequestContext& ctx);
+
+        /// ACT::CancelRequest. Outputs: 1 = result
+        void CancelRequest(Kernel::HLERequestContext& ctx);
+
+        /// ACT::GetCommonInfo. Inputs: 1 = size, 2 = block id, 3-4 = output buffer
+        void GetCommonInfo(Kernel::HLERequestContext& ctx);
     };
 
 private:
