@@ -5,6 +5,7 @@
 #include <array>
 #include <cstring>
 #include <vector>
+#include <cryptopp/sha.h>
 #include "common/archives.h"
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -86,8 +87,19 @@ void Module::Interface::GetFriendAttributeFlags(Kernel::HLERequestContext& ctx) 
     LOG_WARNING(Service_FRD, "(STUBBED) called, count={}", count);
 }
 
+static u64 PrincipalIdToFriendCodeImpl(u32 principal_id) {
+    // Friend code = (SHA1(principal_id LE)[0] >> 1) << 32 | principal_id
+    u8 digest[CryptoPP::SHA1::DIGESTSIZE];
+    CryptoPP::SHA1().CalculateDigest(digest, reinterpret_cast<const u8*>(&principal_id),
+                                     sizeof(principal_id));
+    return (static_cast<u64>(digest[0] >> 1) << 32) | principal_id;
+}
+
 void Module::Interface::GetMyFriendKey(Kernel::HLERequestContext& ctx) {
     IPC::RequestParser rp(ctx);
+    if (frd->my_friend_key.friend_id != 0 && frd->my_friend_key.friend_code == 0) {
+        frd->my_friend_key.friend_code = PrincipalIdToFriendCodeImpl(frd->my_friend_key.friend_id);
+    }
     IPC::RequestBuilder rb = rp.MakeBuilder(5, 0);
     rb.Push(ResultSuccess);
     rb.PushRaw(frd->my_friend_key);
@@ -279,6 +291,35 @@ void Module::Interface::GetLastResponseResult(Kernel::HLERequestContext& ctx) {
     IPC::RequestParser rp(ctx);
     IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
     rb.Push(ResultSuccess);
+}
+
+void Module::Interface::Logout(Kernel::HLERequestContext& ctx) {
+    IPC::RequestParser rp(ctx);
+    frd->logged_in = false;
+    IPC::RequestBuilder rb = rp.MakeBuilder(1, 0);
+    rb.Push(ResultSuccess);
+    LOG_WARNING(Service_FRD, "(STUBBED) called");
+}
+
+void Module::Interface::PrincipalIdToFriendCode(Kernel::HLERequestContext& ctx) {
+    IPC::RequestParser rp(ctx);
+    const u32 principal_id = rp.Pop<u32>();
+    IPC::RequestBuilder rb = rp.MakeBuilder(3, 0);
+    rb.Push(ResultSuccess);
+    rb.Push<u64>(principal_id == 0 ? 0 : PrincipalIdToFriendCodeImpl(principal_id));
+    LOG_DEBUG(Service_FRD, "called, principal_id={:08X}", principal_id);
+}
+
+void Module::Interface::ResultToErrorCode(Kernel::HLERequestContext& ctx) {
+    IPC::RequestParser rp(ctx);
+    const u32 result = rp.Pop<u32>();
+    // The real mapping is unknown; report 0 for success and a generic
+    // friends-module code otherwise, so callers never read leftover data.
+    const u32 error_code = (result & 0x80000000) ? 3009999u : 0u;
+    IPC::RequestBuilder rb = rp.MakeBuilder(2, 0);
+    rb.Push(ResultSuccess);
+    rb.Push(error_code);
+    LOG_WARNING(Service_FRD, "(STUBBED) called, result=0x{:08X} -> {}", result, error_code);
 }
 
 Module::Module(Core::System& system) : system(system) {};

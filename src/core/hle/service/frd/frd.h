@@ -257,12 +257,25 @@ public:
          */
         void GetLastResponseResult(Kernel::HLERequestContext& ctx);
 
+        /// FRD::Logout. Outputs: 1 = result
+        void Logout(Kernel::HLERequestContext& ctx);
+
+        /// FRD::PrincipalIdToFriendCode. Inputs: 1 = principal ID.
+        /// Outputs: 1 = result, 2-3 = friend code (u64)
+        void PrincipalIdToFriendCode(Kernel::HLERequestContext& ctx);
+
+        /// FRD::ResultToErrorCode. Inputs: 1 = result. Outputs: 1 = result, 2 = error code
+        void ResultToErrorCode(Kernel::HLERequestContext& ctx);
+
     protected:
         std::shared_ptr<Module> frd;
     };
 
 private:
-    FriendKey my_friend_key = {0, 0, 0ull};
+    // Without console-unique data there is no real friend account, so use a
+    // fixed placeholder principal ID; apps such as the eShop reject ID 0.
+    static constexpr u32 PlaceholderPrincipalId = 0x2A5B3C4D;
+    FriendKey my_friend_key = {PlaceholderPrincipalId, 0, 0ull};
     MyPresence my_presence = {};
     bool logged_in = false;
     std::shared_ptr<Kernel::Event> login_event;
