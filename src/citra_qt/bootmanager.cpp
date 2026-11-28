@@ -5,9 +5,9 @@
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
-#include <QWheelEvent>
 #include <QMessageBox>
 #include <QPainter>
+#include <QWheelEvent>
 #include <QWindow>
 #include "citra_qt/bootmanager.h"
 #include "citra_qt/citra_qt.h"

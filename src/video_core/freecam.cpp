@@ -17,11 +17,11 @@ namespace {
 constexpr float Pi = 3.14159265358979323846f;
 constexpr float DegToRad = Pi / 180.0f;
 
-constexpr float DefaultSpeed = 1.0f;    // view-space units per second
-constexpr float DefaultFov = 45.0f;     // assumed vertical FOV of the game camera, degrees
-constexpr float LookSpeed = 70.0f;      // degrees per second for keyboard look
+constexpr float DefaultSpeed = 1.0f;      // view-space units per second
+constexpr float DefaultFov = 45.0f;       // assumed vertical FOV of the game camera, degrees
+constexpr float LookSpeed = 70.0f;        // degrees per second for keyboard look
 constexpr float MouseSensitivity = 0.15f; // degrees per pixel
-constexpr float FovRate = 20.0f;        // degrees per second
+constexpr float FovRate = 20.0f;          // degrees per second
 
 struct State {
     bool enabled = false;
@@ -172,8 +172,8 @@ void AddMouseLook(float dx, float dy) {
 
 void AdjustSpeed(int steps) {
     std::scoped_lock lock{state_mutex};
-    state.speed = std::clamp(state.speed * std::pow(1.25f, static_cast<float>(steps)), 0.001f,
-                             100000.0f);
+    state.speed =
+        std::clamp(state.speed * std::pow(1.25f, static_cast<float>(steps)), 0.001f, 100000.0f);
 }
 
 float GetSpeed() {
@@ -219,15 +219,14 @@ void Tick(float dt) {
     }
 
     state.yaw += look_yaw * LookSpeed * multiplier * dt;
-    state.pitch =
-        std::clamp(state.pitch + look_pitch * LookSpeed * multiplier * dt, -89.0f, 89.0f);
+    state.pitch = std::clamp(state.pitch + look_pitch * LookSpeed * multiplier * dt, -89.0f, 89.0f);
     state.roll += look_roll * LookSpeed * multiplier * dt;
     state.fov = std::clamp(state.fov + fov_change * FovRate * dt, 10.0f, 120.0f);
 
     const Basis basis = GetBasis(state.yaw, state.pitch, state.roll);
     const float distance = state.speed * multiplier * dt;
-    state.position += (basis.right * move_x + basis.up * move_y + basis.forward * move_z) *
-                      distance;
+    state.position +=
+        (basis.right * move_x + basis.up * move_y + basis.forward * move_z) * distance;
 
     Bump();
 }
@@ -266,9 +265,8 @@ ShaderData GetShaderData(float screen_aspect) {
     }
 
     const float tan_v = std::tan(state.fov * 0.5f * DegToRad);
-    const float aspect = (std::isfinite(screen_aspect) && screen_aspect > 0.0f)
-                             ? screen_aspect
-                             : (400.0f / 240.0f);
+    const float aspect =
+        (std::isfinite(screen_aspect) && screen_aspect > 0.0f) ? screen_aspect : (400.0f / 240.0f);
     const u32 flags = (state.alt_depth ? 1u : 0u) | (state.hide_hud ? 2u : 0u);
 
     data.params = {1.0f, tan_v, tan_v * aspect, static_cast<float>(flags)};

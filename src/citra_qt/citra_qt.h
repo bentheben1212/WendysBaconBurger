@@ -14,10 +14,10 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #endif
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QPushButton>
 #include <QString>
-#include <QElapsedTimer>
 #include <QTimer>
 #include <QTranslator>
 #include "citra_qt/compatibility_list.h"
