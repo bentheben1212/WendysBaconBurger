@@ -72,8 +72,13 @@ struct VSUniformData {
     u32 enable_clip1;
     u32 flip_viewport;
     alignas(16) Common::Vec4f clip_coef;
+    // Freecam (see video_core/freecam.h)
+    alignas(16) Common::Vec4f freecam_row0;
+    alignas(16) Common::Vec4f freecam_row1;
+    alignas(16) Common::Vec4f freecam_row2;
+    alignas(16) Common::Vec4f freecam_params;
 };
-static_assert(sizeof(VSUniformData) == 32,
+static_assert(sizeof(VSUniformData) == 96,
               "The size of the VSUniformData does not match the structure in the shader");
 static_assert(sizeof(VSUniformData) < 16384,
               "VSUniformData structure must be less than 16kb as per the OpenGL spec");

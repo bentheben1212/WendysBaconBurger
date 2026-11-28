@@ -5,6 +5,7 @@
 #include "common/alignment.h"
 #include "common/math_util.h"
 #include "core/memory.h"
+#include "video_core/freecam.h"
 #include "video_core/pica/pica_core.h"
 #include "video_core/rasterizer_accelerated.h"
 
@@ -149,6 +150,25 @@ void RasterizerAccelerated::SyncDrawUniforms() {
     const bool is_flipped = regs.framebuffer.framebuffer.IsFlipped();
     const bool prev_flipped = std::exchange(vs_data.flip_viewport, is_flipped);
     vs_data_dirty = is_flipped != prev_flipped;
+
+    // Sync freecam uniforms. The screen aspect is taken from the viewport so the same
+    // camera works on both screens and on render targets of any size.
+    {
+        const float half_x = f24::FromRaw(regs.rasterizer.viewport_size_x).ToFloat32();
+        const float half_y = f24::FromRaw(regs.rasterizer.viewport_size_y).ToFloat32();
+        const float aspect = half_x > 0.0f ? half_y / half_x : 0.0f;
+        const u64 version = VideoCore::Freecam::GetVersion();
+        if (version != freecam_version || aspect != freecam_aspect) {
+            freecam_version = version;
+            freecam_aspect = aspect;
+            const auto data = VideoCore::Freecam::GetShaderData(aspect);
+            vs_data.freecam_row0 = data.rows[0];
+            vs_data.freecam_row1 = data.rows[1];
+            vs_data.freecam_row2 = data.rows[2];
+            vs_data.freecam_params = data.params;
+            vs_data_dirty = true;
+        }
+    }
 
     // Sync clip plane uniforms
     if (dirty.CheckClipping()) {

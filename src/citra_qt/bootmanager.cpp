@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QWheelEvent>
 #include <QMessageBox>
 #include <QPainter>
 #include <QWindow>
@@ -24,6 +25,7 @@
 #include "input_common/main.h"
 #include "input_common/motion_emu.h"
 #include "video_core/custom_textures/custom_tex_manager.h"
+#include "video_core/freecam.h"
 #include "video_core/gpu.h"
 #include "video_core/renderer_base.h"
 #include "video_core/renderer_software/renderer_software.h"
@@ -531,12 +533,86 @@ void GRenderWindow::closeEvent(QCloseEvent* event) {
     QWidget::closeEvent(event);
 }
 
+namespace {
+/// Keys used to fly the free camera. While the freecam is on these do not reach the game.
+std::optional<VideoCore::Freecam::Input> FreecamInputForKey(int key) {
+    using VideoCore::Freecam::Input;
+    switch (key) {
+    case Qt::Key_W:
+        return Input::Forward;
+    case Qt::Key_S:
+        return Input::Back;
+    case Qt::Key_A:
+        return Input::Left;
+    case Qt::Key_D:
+        return Input::Right;
+    case Qt::Key_E:
+    case Qt::Key_Space:
+        return Input::Up;
+    case Qt::Key_Q:
+        return Input::Down;
+    case Qt::Key_Left:
+        return Input::YawLeft;
+    case Qt::Key_Right:
+        return Input::YawRight;
+    case Qt::Key_Up:
+        return Input::PitchUp;
+    case Qt::Key_Down:
+        return Input::PitchDown;
+    case Qt::Key_Z:
+        return Input::RollLeft;
+    case Qt::Key_X:
+        return Input::RollRight;
+    case Qt::Key_Shift:
+        return Input::Fast;
+    case Qt::Key_Alt:
+        return Input::Slow;
+    case Qt::Key_R:
+        return Input::FovIncrease;
+    case Qt::Key_F:
+        return Input::FovDecrease;
+    default:
+        return std::nullopt;
+    }
+}
+} // Anonymous namespace
+
 void GRenderWindow::keyPressEvent(QKeyEvent* event) {
+    if (VideoCore::Freecam::IsEnabled()) {
+        if (const auto input = FreecamInputForKey(event->key())) {
+            if (!event->isAutoRepeat()) {
+                VideoCore::Freecam::SetInput(*input, true);
+            }
+            return;
+        }
+    }
     InputCommon::GetKeyboard()->PressKey(event->key());
 }
 
 void GRenderWindow::keyReleaseEvent(QKeyEvent* event) {
+    if (const auto input = FreecamInputForKey(event->key())) {
+        if (!event->isAutoRepeat()) {
+            // Always release, so a key held while toggling the freecam off cannot get stuck.
+            VideoCore::Freecam::SetInput(*input, false);
+        }
+        if (VideoCore::Freecam::IsEnabled()) {
+            return;
+        }
+    }
     InputCommon::GetKeyboard()->ReleaseKey(event->key());
+}
+
+void GRenderWindow::wheelEvent(QWheelEvent* event) {
+    if (!VideoCore::Freecam::IsEnabled()) {
+        QWidget::wheelEvent(event);
+        return;
+    }
+    const int steps = event->angleDelta().y() / 120;
+    if (steps != 0) {
+        VideoCore::Freecam::AdjustSpeed(steps);
+        emit FreecamSpeedChanged();
+    }
+    event->accept();
 }
 
 void GRenderWindow::mousePressEvent(QMouseEvent* event) {
@@ -549,7 +625,12 @@ void GRenderWindow::mousePressEvent(QMouseEvent* event) {
         const auto [x, y] = ScaleTouch(pos);
         this->TouchPressed(x, y);
     } else if (event->button() == Qt::RightButton) {
-        InputCommon::GetMotionEmu()->BeginTilt(pos.x(), pos.y());
+        if (VideoCore::Freecam::IsEnabled()) {
+            freecam_looking = true;
+            freecam_last_mouse = pos;
+        } else {
+            InputCommon::GetMotionEmu()->BeginTilt(pos.x(), pos.y());
+        }
     }
     emit MouseActivity();
 }
@@ -560,6 +641,14 @@ void GRenderWindow::mouseMoveEvent(QMouseEvent* event) {
     }
 
     auto pos = event->pos();
+    if (freecam_looking) {
+        const QPoint delta = pos - freecam_last_mouse;
+        freecam_last_mouse = pos;
+        VideoCore::Freecam::AddMouseLook(static_cast<float>(delta.x()),
+                                         static_cast<float>(delta.y()));
+        emit MouseActivity();
+        return;
+    }
     const auto [x, y] = ScaleTouch(pos);
     this->TouchMoved(x, y);
     InputCommon::GetMotionEmu()->Tilt(pos.x(), pos.y());
@@ -571,10 +660,15 @@ void GRenderWindow::mouseReleaseEvent(QMouseEvent* event) {
         return; // touch input is handled in TouchEndEvent
     }
 
-    if (event->button() == Qt::LeftButton)
+    if (event->button() == Qt::LeftButton) {
         this->TouchReleased();
-    else if (event->button() == Qt::RightButton)
-        InputCommon::GetMotionEmu()->EndTilt();
+    } else if (event->button() == Qt::RightButton) {
+        if (freecam_looking) {
+            freecam_looking = false;
+        } else {
+            InputCommon::GetMotionEmu()->EndTilt();
+        }
+    }
     emit MouseActivity();
 }
 
@@ -630,6 +724,8 @@ void GRenderWindow::focusOutEvent(QFocusEvent* event) {
     if (auto* keyboard = InputCommon::GetKeyboard(); keyboard) {
         keyboard->ReleaseAllKeys();
     }
+    VideoCore::Freecam::ReleaseAllInputs();
+    freecam_looking = false;
     has_focus = false;
 }
 

@@ -70,6 +70,8 @@ protected:
     Pica::Shader::Generator::FSUniformData fs_data{};
     bool vs_data_dirty = true;
     bool fs_data_dirty = true;
+    u64 freecam_version = 0;
+    float freecam_aspect = -1.0f;
 };
 
 } // namespace VideoCore

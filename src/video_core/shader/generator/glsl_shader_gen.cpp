@@ -35,6 +35,10 @@ layout (binding = 1, std140) uniform vs_data {
     bool enable_clip1;
     bool flip_viewport;
     vec4 clip_coef;
+    vec4 freecam_row0;
+    vec4 freecam_row1;
+    vec4 freecam_row2;
+    vec4 freecam_params;
 };
 
 const vec2 EPSILON_Z = vec2(0.000001f, -1.00001f);
@@ -48,6 +52,33 @@ vec4 SanitizeVertex(vec4 vtx_pos) {
         vtx_pos.z = -vtx_pos.w;
     }
     return vtx_pos;
+}
+
+// Freecam: un-project the PICA clip-space position into an approximate view space of the
+// game's camera, move it by the free camera transform and project it again.
+// PICA framebuffers are rotated: clip x runs along the screen's vertical axis and clip y
+// along its horizontal axis.
+vec4 ApplyFreecam(vec4 p) {
+    if (freecam_params.x < 0.5) {
+        return p;
+    }
+    int flags = int(freecam_params.w + 0.5);
+    // Orthographic draws (HUD, 2D, full screen passes) have w == 1.
+    if (abs(p.w - 1.0) < 0.00001) {
+        if ((flags & 2) != 0) {
+            // Collapse to a degenerate point so the primitive is not rasterized.
+            return vec4(2.0, 2.0, -0.5, 1.0);
+        }
+        return p;
+    }
+    float tan_v = freecam_params.y;
+    float tan_h = freecam_params.z;
+    vec3 v = vec3(p.y * tan_h, -p.x * tan_v, p.w);
+    vec3 n = vec3(dot(freecam_row0.xyz, v) + freecam_row0.w,
+                  dot(freecam_row1.xyz, v) + freecam_row1.w,
+                  dot(freecam_row2.xyz, v) + freecam_row2.w);
+    float depth_slope = ((flags & 1) != 0) ? -1.0 : 0.0;
+    return vec4(-n.y / tan_v, n.x / tan_h, p.z + depth_slope * (n.z - p.w), n.z);
 }
 )";
 
@@ -119,9 +150,11 @@ void main() {
     texcoord0_w = vert_texcoord0_w;
     normquat = vert_normquat;
     view = vert_view;
-    vec4 vtx_pos = SanitizeVertex(vert_position);
+    vec4 clip_pos = SanitizeVertex(vert_position);
+    vec4 vtx_pos = SanitizeVertex(ApplyFreecam(vert_position));
     if (flip_viewport) {
         vtx_pos.y = -vtx_pos.y;
+        clip_pos.y = -clip_pos.y;
     }
     gl_Position = vec4(vtx_pos.x, vtx_pos.y, -vtx_pos.z, vtx_pos.w);
 )";
@@ -129,7 +162,7 @@ void main() {
         out += R"(
         gl_ClipDistance[0] = -vtx_pos.z; // fixed PICA clipping plane z <= 0
         if (enable_clip1) {
-            gl_ClipDistance[1] = dot(clip_coef, vtx_pos);
+            gl_ClipDistance[1] = dot(clip_coef, clip_pos);
         } else {
             gl_ClipDistance[1] = 0.0;
         }
@@ -241,15 +274,17 @@ std::string GenerateVertexShader(const ShaderSetup& setup, const PicaVSConfig& c
                semantic(VSOutputAttributes::POSITION_Y) + ", " +
                semantic(VSOutputAttributes::POSITION_Z) + ", " +
                semantic(VSOutputAttributes::POSITION_W) + ");\n";
-        out += "    vtx_pos = SanitizeVertex(vtx_pos);\n";
+        out += "    vec4 clip_pos = SanitizeVertex(vtx_pos);\n";
+        out += "    vtx_pos = SanitizeVertex(ApplyFreecam(vtx_pos));\n";
         out += "    if (flip_viewport) {\n";
         out += "        vtx_pos.y = -vtx_pos.y;\n";
+        out += "        clip_pos.y = -clip_pos.y;\n";
         out += "    }\n";
         out += "    gl_Position = vec4(vtx_pos.x, vtx_pos.y, -vtx_pos.z, vtx_pos.w);\n";
         if (extra.use_clip_planes) {
             out += "    gl_ClipDistance[0] = -vtx_pos.z;\n"; // fixed PICA clipping plane z <= 0
             out += "    if (enable_clip1) {\n";
-            out += "        gl_ClipDistance[1] = dot(clip_coef, vtx_pos);\n";
+            out += "        gl_ClipDistance[1] = dot(clip_coef, clip_pos);\n";
             out += "    } else {\n";
             out += "        gl_ClipDistance[1] = 0.0;\n";
             out += "    }\n\n";
@@ -343,15 +378,17 @@ struct Vertex {
            semantic(VSOutputAttributes::POSITION_Y) + ", " +
            semantic(VSOutputAttributes::POSITION_Z) + ", " +
            semantic(VSOutputAttributes::POSITION_W) + ");\n";
-    out += "    vtx_pos = SanitizeVertex(vtx_pos);\n";
+    out += "    vec4 clip_pos = SanitizeVertex(vtx_pos);\n";
+    out += "    vtx_pos = SanitizeVertex(ApplyFreecam(vtx_pos));\n";
     out += "    if (flip_viewport) {\n";
     out += "        vtx_pos.y = -vtx_pos.y;\n";
+    out += "        clip_pos.y = -clip_pos.y;\n";
     out += "    }\n";
     out += "    gl_Position = vec4(vtx_pos.x, vtx_pos.y, -vtx_pos.z, vtx_pos.w);\n";
     if (extra.use_clip_planes) {
         out += "    gl_ClipDistance[0] = -vtx_pos.z;\n"; // fixed PICA clipping plane z <= 0
         out += "    if (enable_clip1) {\n";
-        out += "        gl_ClipDistance[1] = dot(clip_coef, vtx_pos);\n";
+        out += "        gl_ClipDistance[1] = dot(clip_coef, clip_pos);\n";
         out += "    } else {\n";
         out += "        gl_ClipDistance[1] = 0.0;\n";
         out += "    }\n\n";

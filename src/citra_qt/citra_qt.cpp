@@ -115,8 +115,10 @@
 #include "core/movie.h"
 #include "core/savestate.h"
 #include "core/system_titles.h"
+#include "input_common/keyboard.h"
 #include "input_common/main.h"
 #include "ui_main.h"
+#include "video_core/freecam.h"
 #include "video_core/gpu.h"
 #include "video_core/renderer_base.h"
 
@@ -1543,6 +1545,7 @@ GMainWindow::GMainWindow(Core::System& system_)
     });
 
     InitializeWidgets();
+    InitializeFreecam();
     InitializeDebugWidgets();
     InitializeRecentFileMenuActions();
     InitializeSaveStateMenuActions();
@@ -2109,6 +2112,9 @@ void GMainWindow::InitializeHotkeys() {
                          QStringLiteral("Multiplayer Direct Connect to Room"));
     link_action_shortcut(ui->action_Show_Room, QStringLiteral("Multiplayer Show Current Room"));
     link_action_shortcut(ui->action_Leave_Room, QStringLiteral("Multiplayer Leave Room"));
+    link_action_shortcut(action_freecam_enable, QStringLiteral("Toggle Freecam"));
+    link_action_shortcut(action_freecam_hide_hud, QStringLiteral("Freecam Hide HUD"));
+    link_action_shortcut(action_freecam_reset, QStringLiteral("Freecam Reset Camera"));
 
     // QShortcut Hotkeys
     const auto connect_shortcut = [&](const QString& action_name, const auto& function) {
@@ -2306,6 +2312,119 @@ void GMainWindow::ConnectWidgetEvents() {
     connect(this, &GMainWindow::CompressFinished, this, &GMainWindow::OnCompressFinished);
     connect(this, &GMainWindow::UpdateThemedIcons, multiplayer_state,
             &MultiplayerState::UpdateThemedIcons);
+}
+
+void GMainWindow::InitializeFreecam() {
+    menu_freecam = new QMenu(tr("Freecam"), this);
+    ui->menu_Tools->addSeparator();
+    ui->menu_Tools->addMenu(menu_freecam);
+
+    action_freecam_enable = menu_freecam->addAction(tr("Enable Freecam"));
+    action_freecam_enable->setCheckable(true);
+
+    action_freecam_hide_hud = menu_freecam->addAction(tr("Hide HUD / 2D Elements"));
+    action_freecam_hide_hud->setCheckable(true);
+
+    action_freecam_reset = menu_freecam->addAction(tr("Reset Camera"));
+
+    menu_freecam->addSeparator();
+
+    action_freecam_alt_depth = menu_freecam->addAction(tr("Alternate Depth Mode"));
+    action_freecam_alt_depth->setCheckable(true);
+    action_freecam_alt_depth->setToolTip(
+        tr("Try this if geometry draws in the wrong order once the camera moves."));
+
+    action_freecam_invert_vertical = menu_freecam->addAction(tr("Invert Vertical Axis"));
+    action_freecam_invert_vertical->setCheckable(true);
+
+    action_freecam_invert_horizontal = menu_freecam->addAction(tr("Invert Horizontal Axis"));
+    action_freecam_invert_horizontal->setCheckable(true);
+
+    menu_freecam->addSeparator();
+    QAction* help = menu_freecam->addAction(tr("Controls..."));
+
+    connect(action_freecam_enable, &QAction::toggled, this, &GMainWindow::OnFreecamToggled);
+    connect(action_freecam_hide_hud, &QAction::toggled, this, [this](bool checked) {
+        VideoCore::Freecam::SetHideHud(checked);
+        ShowFreecamStatus();
+    });
+    connect(action_freecam_reset, &QAction::triggered, this, [this] {
+        VideoCore::Freecam::Reset();
+        ShowFreecamStatus();
+    });
+    connect(action_freecam_alt_depth, &QAction::toggled, this,
+            [](bool checked) { VideoCore::Freecam::SetAltDepth(checked); });
+    connect(action_freecam_invert_vertical, &QAction::toggled, this,
+            [](bool checked) { VideoCore::Freecam::SetInvertVertical(checked); });
+    connect(action_freecam_invert_horizontal, &QAction::toggled, this,
+            [](bool checked) { VideoCore::Freecam::SetInvertHorizontal(checked); });
+    connect(help, &QAction::triggered, this, [this] {
+        QMessageBox::information(
+            this, tr("Freecam Controls"),
+            tr("<b>While the freecam is on, these keys move the camera instead of the game:</b>"
+               "<br><br>"
+               "W / A / S / D: move<br>"
+               "E or Space / Q: up / down<br>"
+               "Arrow keys or right mouse drag: look around<br>"
+               "Z / X: roll<br>"
+               "Shift: faster, Alt: slower<br>"
+               "Mouse wheel: change movement speed<br>"
+               "R / F: lens calibration (raise or lower until straight lines stay straight "
+               "while turning)<br><br>"
+               "Works with the OpenGL and Vulkan renderers. Pause emulation (F4) to fly around "
+               "a frozen moment.<br><br>"
+               "The camera is rebuilt from each game's own projection, so some games need "
+               "<i>Alternate Depth Mode</i> or one of the invert options. Shadows, reflections "
+               "and other off-screen passes may not follow the camera."));
+    });
+
+    freecam_timer.setInterval(8);
+    connect(&freecam_timer, &QTimer::timeout, this, &GMainWindow::OnFreecamTick);
+    connect(render_window, &GRenderWindow::FreecamSpeedChanged, this,
+            &GMainWindow::ShowFreecamStatus);
+    connect(secondary_window, &GRenderWindow::FreecamSpeedChanged, this,
+            &GMainWindow::ShowFreecamStatus);
+}
+
+void GMainWindow::OnFreecamToggled(bool enabled) {
+    if (enabled && Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::Software) {
+        QMessageBox::warning(this, tr("Freecam"),
+                             tr("The freecam needs the OpenGL or Vulkan renderer. It has no "
+                                "effect with the software renderer."));
+    }
+
+    // Release any game buttons bound to keys the freecam is about to take over.
+    if (auto* keyboard = InputCommon::GetKeyboard(); keyboard) {
+        keyboard->ReleaseAllKeys();
+    }
+    VideoCore::Freecam::SetEnabled(enabled);
+
+    if (enabled) {
+        freecam_clock.start();
+        freecam_timer.start();
+    } else {
+        freecam_timer.stop();
+    }
+    ShowFreecamStatus();
+}
+
+void GMainWindow::OnFreecamTick() {
+    const qint64 elapsed_ns = freecam_clock.nsecsElapsed();
+    freecam_clock.restart();
+    VideoCore::Freecam::Tick(static_cast<float>(elapsed_ns) / 1e9f);
+}
+
+void GMainWindow::ShowFreecamStatus() {
+    if (!VideoCore::Freecam::IsEnabled()) {
+        statusBar()->showMessage(tr("Freecam off"), 2000);
+        return;
+    }
+    statusBar()->showMessage(tr("Freecam on | speed %1 | lens %2° | HUD %3")
+                                 .arg(VideoCore::Freecam::GetSpeed(), 0, 'g', 3)
+                                 .arg(VideoCore::Freecam::GetFov(), 0, 'f', 0)
+                                 .arg(VideoCore::Freecam::IsHudHidden() ? tr("hidden")
+                                                                        : tr("shown")),
+                             3000);
 }
 
 void GMainWindow::ConnectMenuEvents() {
@@ -2854,6 +2973,9 @@ void GMainWindow::ShutdownGame() {
     if (!emulation_running) {
         return;
     }
+
+    action_freecam_enable->setChecked(false);
+    VideoCore::Freecam::Reset();
 	
 	Loader::resetProgramId();
 	Core::importQueuedZipPass();

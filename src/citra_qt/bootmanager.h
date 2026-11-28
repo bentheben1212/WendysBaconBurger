@@ -8,6 +8,8 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <QPoint>
 #include <QThread>
 #include <QWidget>
 #include "core/core.h"
@@ -15,6 +17,7 @@
 
 class QKeyEvent;
 class QTouchEvent;
+class QWheelEvent;
 
 class GRenderWindow;
 
@@ -147,6 +150,7 @@ public:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
 
     bool event(QEvent* event) override;
 
@@ -183,6 +187,9 @@ signals:
     /// Emitted on mouse activity. Used to signal that the mouse should be shown if it's hidden
     void MouseActivity();
 
+    /// Emitted when the freecam movement speed is changed with the mouse wheel
+    void FreecamSpeedChanged();
+
 private:
     void TouchBeginEvent(const QTouchEvent* event);
     void TouchUpdateEvent(const QTouchEvent* event);
@@ -216,6 +223,10 @@ private:
     QByteArray geometry;
     bool first_frame = false;
     bool has_focus = false;
+
+    /// Right mouse button held while the freecam is on: mouse movement turns the camera
+    bool freecam_looking = false;
+    QPoint freecam_last_mouse;
 
 protected:
     void showEvent(QShowEvent* event) override;

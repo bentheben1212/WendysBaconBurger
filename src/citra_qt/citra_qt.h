@@ -17,6 +17,7 @@
 #include <QMainWindow>
 #include <QPushButton>
 #include <QString>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QTranslator>
 #include "citra_qt/compatibility_list.h"
@@ -291,6 +292,9 @@ private slots:
     void AdjustSpeedLimit(bool increase);
     void UpdateSecondaryWindowVisibility();
     void ToggleScreenLayout();
+    void OnFreecamToggled(bool enabled);
+    void OnFreecamTick();
+    void ShowFreecamStatus();
     void OnSwapScreens();
     void OnRotateScreens();
     void TriggerSwapScreens();
@@ -403,6 +407,18 @@ private:
     bool auto_paused = false;
     bool auto_muted = false;
     QTimer mouse_hide_timer;
+
+    // Freecam
+    void InitializeFreecam();
+    QMenu* menu_freecam = nullptr;
+    QAction* action_freecam_enable = nullptr;
+    QAction* action_freecam_hide_hud = nullptr;
+    QAction* action_freecam_reset = nullptr;
+    QAction* action_freecam_alt_depth = nullptr;
+    QAction* action_freecam_invert_vertical = nullptr;
+    QAction* action_freecam_invert_horizontal = nullptr;
+    QTimer freecam_timer;
+    QElapsedTimer freecam_clock;
 
     // Movie
     bool movie_record_on_start = false;
