@@ -686,7 +686,11 @@ void HTTP_C::BeginRequest(Kernel::HLERequestContext& ctx) {
     // This always returns success, but the request is only performed when it hasn't started
 
     if (http_context.state == RequestState::NotStarted) {
-        if (http_context.method == RequestMethod::Post && !http_context.post_data_added) {
+        // Only wait for post data if the app set up streamed (chunked) post data.
+        // A plain POST with no body (e.g. the eShop's session close) is sent right away,
+        // otherwise the app polls GetRequestState forever.
+        if (http_context.method == RequestMethod::Post && !http_context.post_data_added &&
+            http_context.chunked_request) {
             http_context.post_pending_request = true;
         } else {
             http_context.current_copied_data = 0;
@@ -728,7 +732,11 @@ void HTTP_C::BeginRequestAsync(Kernel::HLERequestContext& ctx) {
 
     // This always returns success, but the request is only performed when it hasn't started
     if (http_context.state == RequestState::NotStarted) {
-        if (http_context.method == RequestMethod::Post && !http_context.post_data_added) {
+        // Only wait for post data if the app set up streamed (chunked) post data.
+        // A plain POST with no body (e.g. the eShop's session close) is sent right away,
+        // otherwise the app polls GetRequestState forever.
+        if (http_context.method == RequestMethod::Post && !http_context.post_data_added &&
+            http_context.chunked_request) {
             http_context.post_pending_request = true;
         } else {
             http_context.current_copied_data = 0;
